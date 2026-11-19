@@ -1,0 +1,567 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>캐릭터 표정 시트 제작기</title>
+<style>
+  @import url("https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/static/pretendard.css");
+  :root {
+    color-scheme: light;
+    --ink:#161616;
+    --muted:#686868;
+    --line:#dbdbdb;
+    --accent:#161616;
+    --paper:#ffffff;
+    --canvas:#f5f5f5;
+    --soft:#ededed;
+  }
+  * { box-sizing:border-box; }
+  body {
+    margin:0; padding:28px 20px 36px;
+    font-family:Pretendard,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+    color:var(--ink); background:var(--canvas);
+    letter-spacing:-.025em;
+  }
+  h1 { text-align:center; margin:0 0 10px; font-size:clamp(24px,4vw,34px); font-weight:800; letter-spacing:-.045em; }
+  .intro { text-align:center; color:var(--muted); margin:0 auto 26px; max-width:760px; line-height:1.65; font-size:14px; }
+  .toolbar, .editor, .board-wrap {
+    max-width:1100px; margin:0 auto 16px; background:var(--paper);
+    border:1px solid var(--line); border-radius:18px; padding:20px;
+    box-shadow:0 5px 24px #16161608;
+  }
+  .toolbar { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  button, .file-label {
+    border:1px solid var(--ink); border-radius:11px; padding:11px 15px;
+    font-family:inherit; font-weight:700; font-size:14px; cursor:pointer;
+    display:inline-flex; align-items:center; justify-content:center; gap:7px;
+    transition:background .15s ease,color .15s ease,transform .15s ease;
+  }
+  button:hover:not(:disabled), .file-label:hover { transform:translateY(-1px); }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  .primary { background:var(--ink); color:white; }
+  .primary:hover, .success:hover { background:#333; }
+  .success { background:var(--ink); color:white; }
+  .plain { background:#f1f1f1; color:var(--ink); border-color:var(--line); }
+  .danger { background:white; color:var(--ink); border-color:var(--line); }
+  .danger:hover { background:#f1f1f1; }
+  input[type=file] { display:none; }
+  .control-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:18px; }
+  .control { display:flex; flex-direction:column; gap:9px; }
+  .control label, .section-title { font-size:13px; font-weight:750; }
+  .control .value { color:var(--ink); font-variant-numeric:tabular-nums; }
+  input[type=range] { width:100%; accent-color:var(--ink); cursor:pointer; }
+  select { border:1px solid var(--line); padding:9px 11px; border-radius:9px; background:white; color:var(--ink); font:inherit; }
+  .editor-head { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:16px; flex-wrap:wrap; }
+  .editor-head small { color:var(--muted); display:block; margin-top:4px; }
+  .board-wrap { padding:20px; }
+  .board-head { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:14px; }
+  .board-head strong { font-size:15px; }
+  .board-head small { color:var(--muted); font-size:12px; }
+  .board {
+    --cols:4; --gap:14px;
+    display:grid; grid-template-columns:repeat(var(--cols),minmax(0,1fr)); gap:var(--gap);
+    min-height:250px; padding:14px; border:1px solid var(--line); border-radius:14px;
+    background-color:#fff;
+    background-image:linear-gradient(45deg,#e9e9e9 25%,transparent 25%),linear-gradient(-45deg,#e9e9e9 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#e9e9e9 75%),linear-gradient(-45deg,transparent 75%,#e9e9e9 75%);
+    background-size:20px 20px; background-position:0 0,0 10px,10px -10px,-10px 0;
+  }
+  .tile { position:relative; aspect-ratio:1/1; min-width:0; border:2px solid transparent; border-radius:10px; background:#ffffffa8; display:flex; align-items:center; justify-content:center; cursor:grab; overflow:hidden; }
+  .tile.selected { border-color:var(--accent); box-shadow:0 0 0 3px #16161612; }
+  .tile.dragging { opacity:.35; }
+  .tile img { display:block; width:100%; height:100%; object-fit:contain; pointer-events:none; user-select:none; }
+  .tile.crop-mode { touch-action:none; cursor:move; }
+  .tile.crop-mode img { position:absolute; max-width:none; max-height:none; object-fit:fill; }
+  .tile .frame-overlay { position:absolute; inset:0; pointer-events:none; border-radius:8px; }
+  .tile .num { position:absolute; left:7px; top:7px; padding:3px 7px; border-radius:7px; background:#161616d9; color:white; font-size:11px; font-weight:700; pointer-events:none; }
+  .tile .remove { position:absolute; right:6px; top:6px; width:26px; height:26px; padding:0; border-radius:50%; background:#161616; color:white; border:1px solid #fff9; font-size:17px; line-height:1; z-index:3; }
+  .tile .reorder-handle { position:absolute; left:6px; bottom:6px; width:34px; height:30px; padding:0; border-radius:7px; background:#161616e8; color:white; border:1px solid #fff9; font-size:20px; line-height:1; z-index:3; cursor:grab; touch-action:none; user-select:none; }
+  .tile.reorder-target { outline:3px solid #161616; outline-offset:2px; }
+  .tile.reorder-source { opacity:.4; }
+  .empty { grid-column:1/-1; min-height:220px; display:flex; align-items:center; justify-content:center; text-align:center; color:#686868; line-height:1.8; padding:20px; }
+  .status { max-width:1100px; margin:0 auto; color:var(--muted); font-size:13px; line-height:1.6; }
+  .notice { background:#f4f4f4; color:#4b4b4b; border:1px solid #e5e5e5; padding:12px 14px; border-radius:11px; font-size:13px; line-height:1.7; margin-top:14px; }
+  @media(max-width:600px) {
+    body { padding:14px 10px 24px; }
+    .toolbar,.editor,.board-wrap { padding:13px; border-radius:14px; }
+    .board { padding:8px; gap:8px; }
+    .toolbar button,.file-label { flex:1; }
+  }
+</style>
+</head>
+<body>
+<h1>캐릭터 표정 시트 제작기</h1>
+<p class="intro">표정 이미지를 격자로 정렬하고, 각 이미지의 크기를 조절한 뒤 투명 배경 PNG 한 장으로 저장하세요.</p>
+
+<section class="toolbar">
+  <label class="file-label primary" for="imageInput">＋ 이미지 추가</label>
+  <input id="imageInput" type="file" accept="image/*" multiple>
+  <button id="exportBtn" class="success">⬇ 투명 PNG 한 장으로 저장</button>
+  <button id="clearBtn" class="danger">전체 비우기</button>
+</section>
+
+<section class="editor">
+  <div class="editor-head">
+    <div>
+      <div class="section-title">시트 설정</div>
+      <small>격자 전체의 열 수와 간격을 설정합니다.</small>
+    </div>
+  </div>
+  <div class="control-grid">
+    <div class="control">
+      <label for="columns">가로 열 수: <span class="value" id="columnsValue">4</span>칸</label>
+      <input id="columns" type="range" min="1" max="10" value="4">
+    </div>
+    <div class="control">
+      <label for="gap">칸 사이 간격: <span class="value" id="gapValue">16</span>px</label>
+      <input id="gap" type="range" min="0" max="80" value="16">
+    </div>
+    <div class="control">
+      <label for="cellSize">내보내기 칸 크기: <span class="value" id="cellSizeValue">320</span>px</label>
+      <input id="cellSize" type="range" min="128" max="1024" step="32" value="320">
+    </div>
+    <div class="control">
+      <label for="padding">바깥 여백: <span class="value" id="paddingValue">16</span>px</label>
+      <input id="padding" type="range" min="0" max="100" value="16">
+    </div>
+    <input id="cropEnabled" type="hidden" value="on">
+    <div class="control">
+      <label for="frameEnabled">표정마다 사각 테두리</label>
+      <select id="frameEnabled">
+        <option value="off" selected>사용 안 함</option>
+        <option value="on">사용</option>
+      </select>
+    </div>
+    <div class="control">
+      <label for="frameColor">테두리 색상</label>
+      <select id="frameColor">
+        <option value="#ffffff">흰색</option>
+        <option value="#000000">검정색</option>
+      </select>
+    </div>
+    <div class="control">
+      <label for="frameWidth">테두리 두께: <span class="value" id="frameWidthValue">4</span>px</label>
+      <input id="frameWidth" type="range" min="1" max="20" value="4">
+    </div>
+  </div>
+  <div class="notice">테두리는 각 표정의 정사각형 칸 가장자리에 그려집니다. PNG 배경은 계속 투명하게 유지됩니다. 체커보드는 미리보기 표시일 뿐 PNG에는 저장되지 않으며, 원본 이미지의 투명도와 흰색 배경은 그대로 유지됩니다.</div>
+</section>
+
+<section class="editor">
+  <div class="editor-head">
+    <div>
+      <div class="section-title">표정 조절 방법</div>
+      <small>배치판의 이미지를 직접 눌러 드래그하세요.</small>
+    </div>
+  </div>
+  <div class="notice" style="margin-top:0">이미지를 드래그해 얼굴 위치를 조절하고, 마우스 휠로 확대·축소하세요. 크롭 위치와 확대율은 모든 표정에 함께 적용됩니다. 표정 순서는 각 이미지 왼쪽 아래의 ⠿ 손잡이를 마우스로 끌어 다른 칸에 놓으면 바뀝니다.</div>
+</section>
+
+<section class="board-wrap">
+  <div class="board-head">
+    <strong>표정 배치판 <span id="countLabel">(0장)</span></strong>
+    <small>이미지 드래그: 크롭 조절 · ⠿ 손잡이 드래그: 순서 변경 · 휠: 확대 / 축소</small>
+  </div>
+  <div class="board" id="board" aria-label="표정 이미지 격자">
+    <div class="empty" id="emptyMessage">이미지를 이곳에 드래그하거나<br>위의 ‘이미지 추가’를 눌러 시작하세요.</div>
+  </div>
+</section>
+<p class="status" id="status" role="status">준비되었습니다. 이미지 파일을 추가해 주세요.</p>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const input = $('imageInput'), board = $('board');
+  const columns = $('columns'), gap = $('gap'), cellSize = $('cellSize'), padding = $('padding');
+  const frameEnabled = $('frameEnabled'), frameColor = $('frameColor'), frameWidth = $('frameWidth');
+  const cropEnabled = $('cropEnabled');
+  let items = [];
+  let selectedId = null;
+  let nextId = 1;
+  let dragId = null;
+  let reorderDrag = null;
+  // 크롭 모드의 확대율과 위치는 모든 표정이 공유합니다.
+  let sharedCropZoom = 1;
+  let sharedCropX = 50;
+  let sharedCropY = 50;
+
+  const updateStatus = message => { $('status').textContent = message; };
+  const selectedItem = () => items.find(item => item.id === selectedId);
+
+  function syncSettings() {
+    $('columnsValue').textContent = columns.value;
+    $('gapValue').textContent = gap.value;
+    $('cellSizeValue').textContent = cellSize.value;
+    $('paddingValue').textContent = padding.value;
+    $('frameWidthValue').textContent = frameWidth.value;
+    board.style.setProperty('--cols', columns.value);
+    board.style.setProperty('--gap', `${Math.min(Number(gap.value), 30)}px`);
+    render();
+  }
+
+  function render() {
+    board.innerHTML = '';
+    $('countLabel').textContent = `(${items.length}장)`;
+    if (!items.length) {
+      const empty = document.createElement('div');
+      empty.className = 'empty';
+      empty.innerHTML = '이미지를 이곳에 드래그하거나<br>위의 ‘이미지 추가’를 눌러 시작하세요.';
+      board.appendChild(empty);
+    } else {
+      items.forEach((item, index) => {
+        const tile = document.createElement('div');
+        tile.className = 'tile' + (item.id === selectedId ? ' selected' : '') + (cropEnabled.value === 'on' ? ' crop-mode' : '');
+        tile.draggable = cropEnabled.value !== 'on';
+        tile.dataset.id = item.id;
+        tile.title = `${item.name} · 드래그하여 크롭 위치 조절`;
+
+        const img = document.createElement('img');
+        img.src = item.src;
+        img.alt = item.name;
+        if (cropEnabled.value === 'on') {
+          const iw = item.image.naturalWidth, ih = item.image.naturalHeight;
+          const minDim = Math.min(iw, ih);
+          const zoom = sharedCropZoom;
+          const cropSize = minDim / zoom;
+          const cx = cropSize / 2 + (iw - cropSize) * sharedCropX / 100;
+          const cy = cropSize / 2 + (ih - cropSize) * sharedCropY / 100;
+          const cols = Number(columns.value);
+          const gapPx = Math.min(Number(gap.value), 30);
+          const tileSize = Math.max(80, (board.clientWidth - 28 - Math.max(0, cols - 1) * gapPx) / cols || 220);
+          const scale = tileSize * zoom / minDim;
+          const dx = (cx - iw / 2) * scale;
+          const dy = (cy - ih / 2) * scale;
+          img.style.width = `${iw * scale}px`;
+          img.style.height = `${ih * scale}px`;
+          img.style.maxWidth = 'none';
+          img.style.maxHeight = 'none';
+          img.style.position = 'absolute';
+          img.style.left = '50%';
+          img.style.top = '50%';
+          img.style.objectFit = 'fill';
+          img.style.transform = `translate(calc(-50% - ${dx}px), calc(-50% - ${dy}px))`;
+        } else {
+          img.style.transform = `scale(${item.scale / 100})`;
+        }
+        tile.appendChild(img);
+
+        if (frameEnabled.value === 'on') {
+          const frame = document.createElement('span');
+          frame.className = 'frame-overlay';
+          frame.style.border = `${frameWidth.value}px solid ${frameColor.value}`;
+          tile.appendChild(frame);
+        }
+
+        const num = document.createElement('span');
+        num.className = 'num';
+        num.textContent = index + 1;
+        tile.appendChild(num);
+
+        const remove = document.createElement('button');
+        remove.className = 'remove';
+        remove.type = 'button';
+        remove.textContent = '×';
+        remove.title = '이 이미지 삭제';
+        remove.setAttribute('aria-label', `${item.name} 삭제`);
+        remove.addEventListener('click', event => {
+          event.stopPropagation();
+          items = items.filter(x => x.id !== item.id);
+          if (selectedId === item.id) selectedId = null;
+          render();
+          updateStatus(`${item.name} 삭제됨`);
+        });
+        tile.appendChild(remove);
+
+        const reorderHandle = document.createElement('button');
+        reorderHandle.className = 'reorder-handle';
+        reorderHandle.type = 'button';
+        reorderHandle.textContent = '⠿';
+        reorderHandle.title = '드래그하여 표정 순서 변경';
+        reorderHandle.setAttribute('aria-label', `${item.name} 순서 변경`);
+        reorderHandle.addEventListener('pointerdown', event => {
+          event.preventDefault();
+          event.stopPropagation();
+          reorderDrag = { id: item.id, pointerId: event.pointerId };
+          tile.classList.add('reorder-source');
+          try { reorderHandle.setPointerCapture(event.pointerId); } catch (_) {}
+        });
+        tile.appendChild(reorderHandle);
+
+                tile.addEventListener('pointerdown', event => {
+          if (event.target.closest('.remove, .reorder-handle')) return;
+          selectedId = item.id;
+          if (cropEnabled.value !== 'on') {
+            updateSelectedControls();
+            return;
+          }
+          event.preventDefault();
+          tile.setPointerCapture(event.pointerId);
+          tile.dataset.cropPointer = '1';
+          tile.dataset.lastX = String(event.clientX);
+          tile.dataset.lastY = String(event.clientY);
+          tile.classList.add('selected');
+        });
+        tile.addEventListener('wheel', event => {
+          if (cropEnabled.value !== 'on') return;
+          event.preventDefault();
+          // 휠 위로: 확대, 아래로: 축소. 최소 1배, 최대 4배.
+          const factor = event.deltaY < 0 ? 1.12 : 1 / 1.12;
+          const nextZoom = Math.max(1, Math.min(4, sharedCropZoom * factor));
+          if (Math.abs(nextZoom - sharedCropZoom) < 0.001) return;
+          sharedCropZoom = nextZoom;
+          render();
+          updateStatus(`전체 표정 크롭 확대율: ${Math.round(sharedCropZoom * 100)}% · 모든 이미지에 적용됨`);
+        }, { passive: false });
+
+        tile.addEventListener('pointermove', event => {
+          if (cropEnabled.value !== 'on' || tile.dataset.cropPointer !== '1') return;
+          const dx = event.clientX - Number(tile.dataset.lastX);
+          const dy = event.clientY - Number(tile.dataset.lastY);
+          tile.dataset.lastX = String(event.clientX);
+          tile.dataset.lastY = String(event.clientY);
+          const iw = item.image.naturalWidth, ih = item.image.naturalHeight;
+          const minDim = Math.min(iw, ih);
+          const cropSize = minDim / sharedCropZoom;
+          const cols = Number(columns.value);
+          const gapPx = Math.min(Number(gap.value), 30);
+          const tileSize = Math.max(80, (board.clientWidth - 28 - Math.max(0, cols - 1) * gapPx) / cols || 220);
+          const scale = tileSize * sharedCropZoom / minDim;
+          const movableX = Math.max(0, iw - cropSize);
+          const movableY = Math.max(0, ih - cropSize);
+          if (movableX > 0) sharedCropX = Math.max(0, Math.min(100, sharedCropX - (dx / scale / movableX) * 100));
+          if (movableY > 0) sharedCropY = Math.max(0, Math.min(100, sharedCropY - (dy / scale / movableY) * 100));
+          render();
+          const updatedTile = board.querySelector(`[data-id="${item.id}"]`);
+          if (updatedTile) {
+            updatedTile.dataset.cropPointer = '1';
+            updatedTile.dataset.lastX = String(event.clientX);
+            updatedTile.dataset.lastY = String(event.clientY);
+            try { updatedTile.setPointerCapture(event.pointerId); } catch (_) {}
+          }
+        });
+        tile.addEventListener('pointerup', () => { delete tile.dataset.cropPointer; });
+        tile.addEventListener('pointercancel', () => { delete tile.dataset.cropPointer; });
+        tile.addEventListener('dragstart', event => {
+          if (cropEnabled.value === 'on') { event.preventDefault(); return; }
+          dragId = item.id;
+          tile.classList.add('dragging');
+          event.dataTransfer.effectAllowed = 'move';
+          event.dataTransfer.setData('text/plain', String(item.id));
+        });
+        tile.addEventListener('dragend', () => {
+          dragId = null;
+          tile.classList.remove('dragging');
+          board.querySelectorAll('.tile').forEach(el => el.classList.remove('dragging'));
+        });
+        tile.addEventListener('dragover', event => {
+          if (cropEnabled.value !== 'on' && dragId !== null && dragId !== item.id) {
+            event.preventDefault();
+            event.dataTransfer.dropEffect = 'move';
+          }
+        });
+        tile.addEventListener('drop', event => {
+          if (cropEnabled.value === 'on') return;
+          event.preventDefault();
+          const sourceId = dragId ?? Number(event.dataTransfer.getData('text/plain'));
+          if (!sourceId || sourceId === item.id) return;
+          const from = items.findIndex(x => x.id === sourceId);
+          const to = items.findIndex(x => x.id === item.id);
+          if (from < 0 || to < 0) return;
+          const [moved] = items.splice(from, 1);
+          items.splice(to, 0, moved);
+          render();
+          updateStatus('표정 순서를 변경했습니다.');
+        });
+        board.appendChild(tile);
+      });
+    }
+    updateSelectedControls();
+  }
+
+  document.addEventListener('pointermove', event => {
+    if (!reorderDrag || event.pointerId !== reorderDrag.pointerId) return;
+    const hit = document.elementFromPoint(event.clientX, event.clientY);
+    const targetTile = hit && hit.closest('.tile');
+    board.querySelectorAll('.tile').forEach(tile => tile.classList.remove('reorder-target'));
+    if (targetTile && Number(targetTile.dataset.id) !== reorderDrag.id) {
+      targetTile.classList.add('reorder-target');
+      reorderDrag.targetId = Number(targetTile.dataset.id);
+    } else {
+      reorderDrag.targetId = null;
+    }
+  });
+
+  document.addEventListener('pointerup', event => {
+    if (!reorderDrag || event.pointerId !== reorderDrag.pointerId) return;
+    const { id, targetId } = reorderDrag;
+    reorderDrag = null;
+    if (targetId && id !== targetId) {
+      const from = items.findIndex(entry => entry.id === id);
+      const to = items.findIndex(entry => entry.id === targetId);
+      if (from >= 0 && to >= 0) {
+        const [moving] = items.splice(from, 1);
+        items.splice(to, 0, moving);
+        render();
+        updateStatus('표정 순서를 변경했습니다.');
+        return;
+      }
+    }
+    board.querySelectorAll('.tile').forEach(tile => tile.classList.remove('reorder-source', 'reorder-target'));
+  });
+
+  document.addEventListener('pointercancel', () => {
+    reorderDrag = null;
+    board.querySelectorAll('.tile').forEach(tile => tile.classList.remove('reorder-source', 'reorder-target'));
+  });
+
+  function updateSelectedControls() { /* 크롭 위치는 배치판에서 직접 드래그해 조절합니다. */ }
+
+  function loadImageFile(file) {
+    return new Promise(resolve => {
+      if (!file.type.startsWith('image/')) { resolve(false); return; }
+      const reader = new FileReader();
+      reader.onerror = () => resolve(false);
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          items.push({
+            id: nextId++,
+            name: file.name,
+            src: reader.result,
+            image: img,
+            scale: 100,
+          });
+          resolve(true);
+        };
+        img.onerror = () => resolve(false);
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function addFiles(fileList) {
+    const files = Array.from(fileList).filter(file => file.type.startsWith('image/'));
+    if (!files.length) {
+      updateStatus('이미지 파일을 선택해 주세요.');
+      return;
+    }
+    let added = 0;
+    for (const file of files) if (await loadImageFile(file)) added++;
+    render();
+    updateStatus(`${added}장 추가 완료 · 총 ${items.length}장`);
+  }
+
+  input.addEventListener('change', async () => {
+    if (input.files.length) await addFiles(input.files);
+    input.value = '';
+  });
+
+  [columns, gap, cellSize, padding, frameEnabled, frameColor, frameWidth, cropEnabled].forEach(el => el.addEventListener('input', syncSettings));
+  // 보드 빈 공간에 이미지 파일을 놓아도 추가할 수 있습니다.
+  board.addEventListener('dragover', event => {
+    if (event.dataTransfer && Array.from(event.dataTransfer.types).includes('Files')) {
+      event.preventDefault();
+      board.style.borderColor = '#4f46e5';
+    }
+  });
+  board.addEventListener('dragleave', event => {
+    if (!board.contains(event.relatedTarget)) board.style.borderColor = '#cbd5e1';
+  });
+  board.addEventListener('drop', async event => {
+    const files = event.dataTransfer && event.dataTransfer.files;
+    if (files && files.length) {
+      event.preventDefault();
+      board.style.borderColor = '#cbd5e1';
+      await addFiles(files);
+    }
+  });
+
+  $('clearBtn').addEventListener('click', () => {
+    if (!items.length) return;
+    if (!confirm('배치한 이미지를 모두 지울까요?')) return;
+    items = [];
+    selectedId = null;
+    render();
+    updateStatus('배치판을 비웠습니다.');
+  });
+
+  $('exportBtn').addEventListener('click', () => {
+    if (!items.length) {
+      alert('먼저 표정 이미지를 추가해 주세요.');
+      return;
+    }
+    const cols = Number(columns.value);
+    const gapPx = Number(gap.value);
+    const cell = Number(cellSize.value);
+    const pad = Number(padding.value);
+    const rows = Math.ceil(items.length / cols);
+    const width = pad * 2 + cols * cell + Math.max(0, cols - 1) * gapPx;
+    const height = pad * 2 + rows * cell + Math.max(0, rows - 1) * gapPx;
+
+    // 너무 큰 캔버스가 되어 브라우저 메모리를 초과하는 것을 방지
+    if (width > 16000 || height > 16000 || width * height > 100000000) {
+      alert('내보내기 이미지가 너무 큽니다. 칸 크기, 열 수 또는 여백을 줄여 주세요.');
+      return;
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    // 배경을 칠하지 않으므로 PNG 배경은 투명하게 유지됩니다.
+    items.forEach((item, index) => {
+      const col = index % cols;
+      const row = Math.floor(index / cols);
+      const x = pad + col * (cell + gapPx);
+      const y = pad + row * (cell + gapPx);
+      const img = item.image;
+      if (cropEnabled.value === 'on') {
+        const iw = img.naturalWidth, ih = img.naturalHeight;
+        const minDim = Math.min(iw, ih);
+        const cropSize = minDim / sharedCropZoom;
+        const sx = (iw - cropSize) * sharedCropX / 100;
+        const sy = (ih - cropSize) * sharedCropY / 100;
+        ctx.drawImage(img, sx, sy, cropSize, cropSize, x, y, cell, cell);
+      } else {
+        const fit = Math.min(cell / img.naturalWidth, cell / img.naturalHeight);
+        const scale = fit * item.scale / 100;
+        const drawW = img.naturalWidth * scale;
+        const drawH = img.naturalHeight * scale;
+        const drawX = x + (cell - drawW) / 2;
+        const drawY = y + (cell - drawH) / 2;
+        ctx.drawImage(img, drawX, drawY, drawW, drawH);
+      }
+      if (frameEnabled.value === 'on') {
+        const lineWidth = Number(frameWidth.value);
+        ctx.save();
+        ctx.strokeStyle = frameColor.value;
+        ctx.lineWidth = lineWidth;
+        // 칸의 안쪽 가장자리에 그려 테두리가 칸 밖으로 넘치지 않게 합니다.
+        ctx.strokeRect(x + lineWidth / 2, y + lineWidth / 2, cell - lineWidth, cell - lineWidth);
+        ctx.restore();
+      }
+    });
+
+    canvas.toBlob(blob => {
+      if (!blob) {
+        alert('PNG 파일을 만들지 못했습니다. 이미지 크기를 줄이고 다시 시도해 주세요.');
+        return;
+      }
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'character_expression_sheet.png';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      updateStatus(`투명 PNG 저장 완료 · ${width} × ${height}px · ${items.length}장`);
+    }, 'image/png');
+  });
+
+  syncSettings();
+})();
+</script>
+</body>
+</html>
